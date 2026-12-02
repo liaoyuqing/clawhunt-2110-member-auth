@@ -1,0 +1,134 @@
+<view class="page">
+  <view class="status-bar">
+    <t-tag theme="{{statusTag.theme}}" variant="light" size="small">{{statusTag.text}}</t-tag>
+    <text class="status-bar__title">当前状态：{{stateLabel}}</text>
+  </view>
+
+  <!-- ① 初始态：说明认证后可用功能，主按钮为 open-type=getPhoneNumber 的手机号快速认证 -->
+  <block wx:if="{{viewState === 'initial'}}">
+    <view class="hero">
+      <view class="hero__title">{{initialCopy.title}}</view>
+      <view class="hero__desc">{{initialCopy.subtitle}}</view>
+      <view class="feature-list">
+        <view class="feature" wx:for="{{initialFeatures}}" wx:key="*this">
+          <view class="dot">✓</view>
+          <text class="feature__text">{{item}}</text>
+        </view>
+      </view>
+    </view>
+    <view class="actions">
+      <button class="btn btn--primary" open-type="getPhoneNumber" bindgetphonenumber="handleGetPhoneNumber" loading="{{authorizing}}" disabled="{{authorizing}}">{{initialCopy.primaryText}}</button>
+      <view class="denied-tip" wx:if="{{deniedTip}}">{{deniedTip}}</view>
+      <button class="btn btn--outline" bindtap="handleFillForm">{{initialCopy.secondaryText}}</button>
+      <view class="privacy-note">认证信息仅用于企业会员身份核验，手机号不会对外展示。</view>
+    </view>
+  </block>
+
+  <!-- ② 比对命中：展示认证成功与企业简称，2 秒后回跳 redirect -->
+  <block wx:elif="{{viewState === 'matched'}}">
+    <view class="state">
+      <view class="big-icon big-icon--ok">✓</view>
+      <view class="state__title">认证成功</view>
+      <view class="state__company">所属企业：{{companyName}}</view>
+      <view class="state__countdown">{{countdownText}}</view>
+    </view>
+  </block>
+
+  <!-- ③ 未命中 / 会员已过期：按 reason 展示不同文案，引导填写申请 -->
+  <block wx:elif="{{viewState === 'miss'}}">
+    <view class="state">
+      <view class="big-icon big-icon--warn">!</view>
+      <view class="state__title">{{missTitle}}</view>
+      <view class="state__desc">{{missDescription}}</view>
+    </view>
+    <view class="actions">
+      <button class="btn btn--primary" bindtap="handleFillForm">{{missActionText}}</button>
+    </view>
+  </block>
+
+  <!-- ④ 申请表单：逐项校验并在字段下方显示错误 -->
+  <block wx:elif="{{viewState === 'form'}}">
+    <view class="form">
+      <view class="form__title">填写认证申请</view>
+      <view class="form__subtitle">提交后由运营审核，审核结果以站内通知为准。</view>
+      <view class="reapply" wx:if="{{reapplyReason}}">
+        <view class="reapply__label">驳回原因</view>
+        <view class="reapply__text">{{reapplyReason}}</view>
+      </view>
+
+      <view class="field" id="field-name">
+        <view class="field__label">姓名 <text class="field__required">*</text></view>
+        <t-input value="{{form.name}}" placeholder="请输入真实姓名" maxlength="40" data-field="name" bind:change="handleFieldInput" bind:blur="handleFieldBlur" />
+        <view class="field__error" wx:if="{{errors.name}}">{{errors.name}}</view>
+      </view>
+
+      <view class="field" id="field-companyName">
+        <view class="field__label">企业名称 <text class="field__required">*</text></view>
+        <t-input value="{{form.companyName}}" placeholder="请输入营业执照上的企业全称" maxlength="80" data-field="companyName" bind:change="handleFieldInput" bind:blur="handleFieldBlur" />
+        <view class="field__error" wx:if="{{errors.companyName}}">{{errors.companyName}}</view>
+      </view>
+
+      <view class="field" id="field-title">
+        <view class="field__label">职务 <text class="field__required">*</text></view>
+        <t-input value="{{form.title}}" placeholder="请输入在企业中的职务" maxlength="40" data-field="title" bind:change="handleFieldInput" bind:blur="handleFieldBlur" />
+        <view class="field__error" wx:if="{{errors.title}}">{{errors.title}}</view>
+      </view>
+
+      <view class="field" id="field-materials">
+        <view class="field__label">证明材料 <text class="field__required">*</text></view>
+        <view class="field__hint">营业执照或名片，最多 {{materialMax}} 张；选图后先压缩到长边 1600px 内再上传</view>
+        <view class="materials">
+          <view class="material" wx:for="{{form.materials}}" wx:key="id">
+            <image class="material__img" src="{{item.path}}" mode="aspectFill" />
+            <view class="material__size">{{item.width}}×{{item.height}}</view>
+            <view class="material__remove" catchtap="handleRemoveMaterial" data-index="{{index}}">×</view>
+          </view>
+          <view class="material material--add" wx:if="{{form.materials.length < materialMax}}" bindtap="handleAddMaterial">
+            <text class="material__plus">+</text>
+            <text class="material__add-text">添加</text>
+          </view>
+        </view>
+        <view class="field__error" wx:if="{{errors.materials}}">{{errors.materials}}</view>
+      </view>
+
+      <view class="field" id="field-remark">
+        <view class="field__label">补充说明</view>
+        <t-textarea value="{{form.remark}}" placeholder="可补充对接需求、企业简介等（选填，200 字以内）" maxlength="300" autosize data-field="remark" bind:change="handleFieldInput" bind:blur="handleFieldBlur" />
+        <view class="field__error" wx:if="{{errors.remark}}">{{errors.remark}}</view>
+      </view>
+    </view>
+    <view class="actions">
+      <button class="btn btn--primary" loading="{{submitting}}" disabled="{{submitting}}" bindtap="handleSubmit">提交认证申请</button>
+      <button class="btn btn--text" bindtap="handleBackToInitial">返回</button>
+    </view>
+  </block>
+
+  <!-- ⑤ 审核中 / 已驳回：展示提交时间与驳回原因，可撤回或修改重提 -->
+  <block wx:elif="{{viewState === 'review'}}">
+    <view class="state">
+      <view class="big-icon {{rejectReason ? 'big-icon--danger' : 'big-icon--info'}}">{{rejectReason ? '!' : 'i'}}</view>
+      <view class="state__title">{{reviewTitle}}</view>
+      <view class="state__desc">{{reviewHint}}</view>
+      <view class="meta">
+        <view class="meta__row">
+          <text class="meta__label">当前状态</text>
+          <t-tag theme="{{statusTag.theme}}" variant="light" size="small">{{statusTag.text}}</t-tag>
+        </view>
+        <view class="meta__row">
+          <text class="meta__label">提交时间</text>
+          <text class="meta__value">{{submittedAtText}}</text>
+        </view>
+        <view class="meta__row" wx:if="{{rejectReason}}">
+          <text class="meta__label">驳回原因</text>
+          <text class="meta__value meta__value--danger">{{rejectReason}}</text>
+        </view>
+      </view>
+    </view>
+    <view class="actions">
+      <button wx:if="{{rejectReason}}" class="btn btn--primary" bindtap="handleReapply">修改后重新提交</button>
+      <button wx:else class="btn btn--outline" bindtap="handleWithdraw">撤回申请</button>
+    </view>
+  </block>
+
+  <view class="footer">本页数据均为虚构测试数据，仅用于功能演示。</view>
+</view>

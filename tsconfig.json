@@ -1,0 +1,22 @@
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "module": "ESNext",
+    "moduleResolution": "node",
+    "strict": true,
+    "noImplicitAny": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "types": ["miniprogram-api-typings"],
+    "lib": ["ES2020"]
+  },
+  "include": [
+    "app.ts",
+    "pkg-member/**/*.ts",
+    "pages/**/*.ts",
+    "utils/**/*.ts",
+    "services/**/*.ts",
+    "tests/**/*.ts"
+  ]
+}

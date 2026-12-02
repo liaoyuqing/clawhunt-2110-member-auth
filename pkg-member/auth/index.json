@@ -1,0 +1,11 @@
+{
+  "navigationBarTitleText": "会员认证",
+  "backgroundColor": "#F5F6F8",
+  "usingComponents": {
+    "t-button": "tdesign-miniprogram/button/button",
+    "t-icon": "tdesign-miniprogram/icon/icon",
+    "t-input": "tdesign-miniprogram/input/input",
+    "t-textarea": "tdesign-miniprogram/textarea/textarea",
+    "t-tag": "tdesign-miniprogram/tag/tag"
+  }
+}

@@ -1,0 +1,8 @@
+<view class="home">
+  <view class="home__brand">会员空间平台</view>
+  <view class="home__title">首页</view>
+  <view class="home__tip">认证完成后回到首页，可继续发布资源、我想对接、报名会员活动。</view>
+  <view class="home__actions">
+    <button class="home__btn" bindtap="handleBackToAuth">返回认证页</button>
+  </view>
+</view>
