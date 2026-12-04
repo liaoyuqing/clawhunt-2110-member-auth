@@ -4,17 +4,17 @@
 
 ## 页面状态
 
-认证页按后端 `auth_status` 渲染 5 种状态：
+认证页把后端 `auth_status` 收敛成 5 种视图状态（映射唯一来源：`utils/auth-state.ts:72-86 resolveViewState`）：
 
-| 视图 | 触发条件 | 关键交互 |
+| 视图 | auth_status | 关键交互 |
 | --- | --- | --- |
-| 初始 `initial` | `auth_status=unauthenticated` | 说明可用功能；先调用隐私授权，通过后按钮切换为 `open-type=getPhoneNumber` 完成手机号快速认证；拒绝授权给提示并保留「填写认证申请」 |
-| 命中 `matched` | `auth_status=matched` | 「认证成功」+ 企业简称，倒计时 2 秒后 `redirectTo` 到 `redirect` 参数指定页；无参数回首页 |
-| 未匹配 `miss` | `auth_status=not_matched` | 未匹配文案，引导填写申请 |
-| 过期 `miss` | `auth_status=expired` | 会员资格已过期文案，引导续期申请 |
-| 表单 `form` | 用户点「填写认证申请」 | 姓名/企业名称/职务/证明材料(≤3)/补充说明，逐项校验并在字段下方显示错误 |
-| 审核中 `review` | `auth_status=reviewing` | 显示提交时间，可撤回申请 |
-| 已驳回 `review` | `auth_status=rejected` | 显示提交时间与驳回原因，可修改后重新提交 |
+| 初始 `initial` | `unauthenticated` | 说明可用功能；先调用隐私授权，通过后按钮切换为 `open-type=getPhoneNumber` 完成手机号快速认证；拒绝授权给提示并保留「填写认证申请」 |
+| 命中 `matched` | `matched` | 「认证成功」+ 企业简称，倒计时 2 秒后 `redirectTo` 到白名单内的 `redirect` 目标（只允许 `app.json` 注册页面，其余回首页） |
+| 未命中或已过期 `miss` | `not_matched` / `expired` | 两套文案（`MISS_COPY.no_match`「未匹配到会员企业」/ `MISS_COPY.expired`「会员资格已过期」），都引导填写申请 |
+| 申请表单 `form` | 无（用户点「填写认证申请」进入） | 姓名/企业名称/职务/证明材料(≤3，压缩后逐张上传)/补充说明，逐项校验并在字段下方显示错误 |
+| 审核中或已驳回 `review` | `reviewing` / `rejected` | 审核中显示提交时间；已驳回显示提交时间与驳回原因，提示可修改后重新提交 |
+
+6 个 `auth_status` 经 `utils/auth-state.ts` 纯函数映射为 5 种视图。
 
 ## 目录
 
@@ -25,7 +25,7 @@ pages/home/               首页（认证成功后的默认跳转目标）
 utils/auth-state.ts       6 种 auth_status → 5 种视图状态的纯函数
 utils/validate-application.ts  申请表单校验
 utils/image-compress.ts   上传前长边 ≤1600px 压缩参数计算
-utils/redirect.ts         redirect 目标解析（拒绝外链、补前导斜杠）
+utils/redirect.ts         redirect 目标白名单（只允许 app.json 注册页面，其余回首页）
 services/auth-flow.ts     认证编排（隐私授权 → phone-verify → 命中 2s 跳转）
 services/material-upload.ts  证明材料流水线（压缩 → 逐张上传 → 记录文件标识）
 services/mock-api.ts      phone-verify / applications 接口桩
@@ -51,7 +51,7 @@ npm run typecheck # tsc --noEmit
 - `scenario`：`initial` / `matched` / `no_match` / `expired` / `form` / `reviewing` / `rejected`
 - `hold=1`：命中态下不自动跳转（便于截图）
 - `preset`：`filled`（预填表单）/ `errors`（触发字段错误）/ `long_name`（姓名超 20 字）
-- `redirect`：命中后跳转目标，缺省回首页
+- `redirect`：命中后跳转目标，只接受 `app.json` 注册页面的路径（`/pages/home/index`、`/pkg-member/auth/index`，可带查询串）；外链、协议相对、`../`、反斜杠、控制字符与未注册路径一律回首页
 
 ## 接口桩与对接点
 
