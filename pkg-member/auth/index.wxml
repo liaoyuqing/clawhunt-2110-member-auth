@@ -17,7 +17,10 @@
       </view>
     </view>
     <view class="actions">
-      <button class="btn btn--primary" open-type="getPhoneNumber" bindgetphonenumber="handleGetPhoneNumber" loading="{{authorizing}}" disabled="{{authorizing}}">{{initialCopy.primaryText}}</button>
+      <!-- 隐私授权闸门：先调用 ensurePrivacyAuthorized()，通过后才渲染原生 getPhoneNumber 按钮 -->
+      <button wx:if="{{!privacyGranted}}" class="btn btn--primary" bindtap="handlePreparePhoneAuth" loading="{{authorizing}}" disabled="{{authorizing}}">{{initialCopy.primaryText}}</button>
+      <button wx:else class="btn btn--primary" open-type="getPhoneNumber" bindgetphonenumber="handleGetPhoneNumber" loading="{{authorizing}}" disabled="{{authorizing}}">{{initialCopy.primaryText}}</button>
+      <view class="privacy-hint" wx:if="{{privacyHint}}">{{privacyHint}}</view>
       <view class="denied-tip" wx:if="{{deniedTip}}">{{deniedTip}}</view>
       <button class="btn btn--outline" bindtap="handleFillForm">{{initialCopy.secondaryText}}</button>
       <view class="privacy-note">认证信息仅用于企业会员身份核验，手机号不会对外展示。</view>
@@ -85,7 +88,7 @@
           </view>
           <view class="material material--add" wx:if="{{form.materials.length < materialMax}}" bindtap="handleAddMaterial">
             <text class="material__plus">+</text>
-            <text class="material__add-text">添加</text>
+            <text class="material__add-text">{{uploading ? '上传中…' : '添加'}}</text>
           </view>
         </view>
         <view class="field__error" wx:if="{{errors.materials}}">{{errors.materials}}</view>

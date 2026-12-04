@@ -1,5 +1,7 @@
 import type { AuthContext } from '../utils/auth-state';
-import type { ApplicationForm } from '../utils/validate-application';
+import { toApplicationPayload } from '../utils/validate-application';
+import type { ApplicationForm, ApplicationPayload } from '../utils/validate-application';
+import type { UploadedFile } from './material-upload';
 
 /**
  * 接口桩：真实的 phone-verify 与 applications 系列由后端工单提供，本单按约定契约先 mock。
@@ -102,10 +104,30 @@ export interface SubmittedApplication {
   auth_status: 'reviewing';
   submitted_at: string;
   reject_reason: string | null;
+  /** 实际提交给后端的内容，用于证明 submitApplication 读取了传入表单。 */
+  payload: ApplicationPayload;
 }
 
-/** 契约：POST /api/v1/mini/member/applications → { id, auth_status, submitted_at } */
+/** 契约：POST /api/v1/mini/member/materials（multipart）→ { file_id } */
+let materialSeq = 0;
+export async function uploadMaterial(filePath: string): Promise<UploadedFile> {
+  await delay(180);
+  if (!filePath) {
+    throw new Error('MATERIAL_UPLOAD_FAILED');
+  }
+  materialSeq += 1;
+  return { fileId: 'file_demo_' + Date.now() + '_' + materialSeq };
+}
+
+/** 契约：POST /api/v1/mini/member/applications { name, company_name, title, materials[], remark } → { id, auth_status, submitted_at } */
 export async function submitApplication(form: ApplicationForm): Promise<SubmittedApplication> {
+  const payload = toApplicationPayload(form);
+  if (payload.materials.length === 0) {
+    throw new Error('MATERIAL_REQUIRED');
+  }
+  if (payload.materials.some((item) => !item.file_id)) {
+    throw new Error('MATERIAL_NOT_UPLOADED');
+  }
   await delay(220);
   const stamp = Date.now();
   return {
@@ -113,6 +135,7 @@ export async function submitApplication(form: ApplicationForm): Promise<Submitte
     auth_status: 'reviewing',
     submitted_at: new Date(stamp).toISOString(),
     reject_reason: null,
+    payload,
   };
 }
 

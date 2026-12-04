@@ -13,6 +13,7 @@ interface Harness {
   redirects: string[];
   tips: string[];
   states: AuthViewState[];
+  events: string[];
   flow: ReturnType<typeof createAuthFlow>;
 }
 
@@ -23,10 +24,18 @@ function createHarness(options?: {
   const redirects: string[] = [];
   const tips: string[] = [];
   const states: AuthViewState[] = [];
+  const events: string[] = [];
+  const verify = options && options.verify ? options.verify : async () => buildContext('matched');
   const flow = createAuthFlow(
     {
-      ensurePrivacyAuthorized: () => Promise.resolve(options && options.privacyGranted === false ? false : true),
-      phoneVerify: options && options.verify ? options.verify : async () => buildContext('matched'),
+      ensurePrivacyAuthorized: () => {
+        events.push('privacy');
+        return Promise.resolve(!(options && options.privacyGranted === false));
+      },
+      phoneVerify: (code: string) => {
+        events.push('verify');
+        return verify(code);
+      },
       redirectTo: (url: string) => redirects.push(url),
     },
     {
@@ -34,7 +43,7 @@ function createHarness(options?: {
       onTip: (message: string) => tips.push(message),
     },
   );
-  return { redirects, tips, states, flow };
+  return { redirects, tips, states, events, flow };
 }
 
 beforeEach(() => {
@@ -92,10 +101,13 @@ describe('比对命中后 2 秒回跳', () => {
   });
 });
 
-describe('手机号授权链路', () => {
-  it('拿到 code 后先隐私授权再比对，命中排 2 秒回跳', async () => {
+describe('隐私授权先于手机号授权', () => {
+  it('调用顺序为 隐私授权 → 手机号比对，通过后才比对', async () => {
     const harness = createHarness({ verify: async () => buildContext('matched') });
+    expect(await harness.flow.requestPrivacy()).toBe(true);
     const result = await harness.flow.authorize('phone-code-001');
+    expect(harness.events).toEqual(['privacy', 'verify']);
+    expect(harness.events.indexOf('privacy')).toBeLessThan(harness.events.indexOf('verify'));
     expect(result.privacyGranted).toBe(true);
     expect(harness.states).toEqual(['matched']);
     expect(harness.flow.pendingTarget()).toBe('/pages/home/index');
@@ -103,17 +115,48 @@ describe('手机号授权链路', () => {
     expect(harness.redirects).toEqual(['/pages/home/index']);
   });
 
-  it('拒绝隐私授权时给出提示且不调用比对', async () => {
+  it('隐私授权未通过时给出提示，且不进入手机号授权与比对', async () => {
     const verify = vi.fn(async () => buildContext('matched'));
     const harness = createHarness({ privacyGranted: false, verify });
+    expect(await harness.flow.requestPrivacy()).toBe(false);
+    expect(harness.tips).toEqual([PRIVACY_DENIED_TIP]);
+    expect(harness.flow.isPrivacyGranted()).toBe(false);
+    // 页面此时不会渲染 getPhoneNumber 按钮；即使误触发也必须在比对前被拦下。
     const result = await harness.flow.authorize('phone-code-002');
+    expect(result.privacyGranted).toBe(false);
+    expect(verify).not.toHaveBeenCalled();
+    expect(harness.events).toEqual(['privacy']);
+    expect(harness.states).toEqual([]);
+  });
+
+  it('未调用隐私授权就直接调用比对会被拦下', async () => {
+    const verify = vi.fn(async () => buildContext('matched'));
+    const harness = createHarness({ verify });
+    const result = await harness.flow.authorize('phone-code-003');
     expect(result.privacyGranted).toBe(false);
     expect(verify).not.toHaveBeenCalled();
     expect(harness.tips).toEqual([PRIVACY_DENIED_TIP]);
   });
 
+  it('隐私授权接口抛错按未授权处理', async () => {
+    const tips: string[] = [];
+    const flow = createAuthFlow(
+      {
+        ensurePrivacyAuthorized: () => Promise.reject(new Error('privacy api fail')),
+        phoneVerify: async () => buildContext('matched'),
+        redirectTo: () => undefined,
+      },
+      { onViewState: () => undefined, onTip: (message: string) => tips.push(message) },
+    );
+    expect(await flow.requestPrivacy()).toBe(false);
+    expect(tips).toEqual([PRIVACY_DENIED_TIP]);
+  });
+});
+
+describe('手机号授权链路', () => {
   it('没有 code 时提示重试', async () => {
     const harness = createHarness();
+    await harness.flow.requestPrivacy();
     await harness.flow.authorize('');
     expect(harness.tips).toEqual([EMPTY_CODE_TIP]);
     expect(harness.states).toEqual([]);
@@ -134,7 +177,8 @@ describe('手机号授权链路', () => {
 
   it('过期手机号落到 miss 并提示填写申请', async () => {
     const harness = createHarness({ verify: async () => buildContext('expired') });
-    await harness.flow.authorize('phone-code-003');
+    await harness.flow.requestPrivacy();
+    await harness.flow.authorize('phone-code-004');
     expect(harness.states).toEqual(['miss']);
     expect(harness.redirects).toEqual([]);
   });

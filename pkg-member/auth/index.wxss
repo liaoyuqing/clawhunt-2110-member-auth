@@ -162,6 +162,15 @@ button.btn.btn--text {
   text-align: center;
 }
 
+.privacy-hint {
+  margin-top: 16rpx;
+  padding: 16rpx 20rpx;
+  border-radius: 12rpx;
+  background: #e8f3ff;
+  color: #23538f;
+  font-size: 24rpx;
+}
+
 .state {
   background: #ffffff;
   border-radius: 24rpx;

@@ -151,10 +151,12 @@ describe('补充说明与提交载荷', () => {
       size: 2048,
       width: 1000,
       height: 800,
+      fileId: 'file_' + index,
     }));
     const payload = toApplicationPayload(form);
     expect(payload.name).toBe('张明远');
     expect(payload.materials).toHaveLength(3);
+    expect(payload.materials[0].file_id).toBe('file_1');
     expect(Object.keys(payload.materials[0]).sort()).toEqual(['file_id', 'height', 'width']);
     expect(JSON.stringify(payload)).not.toContain('tmp://');
   });

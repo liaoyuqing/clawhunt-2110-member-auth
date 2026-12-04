@@ -17,17 +17,18 @@ import {
   validateField,
 } from '../../utils/validate-application';
 import type { ApplicationForm, FieldErrors, FieldKey, MaterialItem } from '../../utils/validate-application';
-import { compressBeforeUpload } from '../../utils/image-compress';
 import type { CompressCallArgs } from '../../utils/image-compress';
 import { REDIRECT_DELAY_MS } from '../../utils/redirect';
-import { createAuthFlow } from '../../services/auth-flow';
+import { PRIVACY_DENIED_TIP, createAuthFlow } from '../../services/auth-flow';
 import { ensurePrivacyAuthorized } from '../../services/privacy';
+import { prepareMaterials } from '../../services/material-upload';
 import {
   buildContext,
   isDemoScenario,
   phoneOutcomeFor,
   phoneVerify,
   submitApplication,
+  uploadMaterial,
   withdrawApplication,
 } from '../../services/mock-api';
 import type { DemoScenario } from '../../services/mock-api';
@@ -58,6 +59,7 @@ function seedMaterials(count: number): MaterialItem[] {
     size: 18240,
     width: 1600,
     height: 1200,
+    fileId: 'file_seed_' + (index + 1),
   }));
 }
 
@@ -113,7 +115,10 @@ Page({
     form: createEmptyForm(),
     errors: {} as FieldErrors,
     authorizing: false,
+    uploading: false,
     submitting: false,
+    privacyGranted: false,
+    privacyHint: '',
     deniedTip: '',
     submittedAtText: '--',
     rejectReason: '',
@@ -200,10 +205,7 @@ Page({
       },
       {
         onViewState: (state: AuthViewState, next: AuthContext) => this.applyContextView(state, next),
-        onTip: (message: string) => {
-          this.setData({ deniedTip: message });
-          wx.showToast({ title: message, icon: 'none', duration: 2500 });
-        },
+        onTip: (message: string) => this.showTip(message),
       },
     );
 
@@ -246,14 +248,41 @@ Page({
     return '初始态';
   },
 
+  showTip(message: string) {
+    this.setData({ deniedTip: message });
+    wx.showToast({ title: message, icon: 'none', duration: 2500 });
+  },
+
   handleGetPhoneNumber(event: GetPhoneNumberEvent) {
     const detail = event.detail || {};
     const code = detail.code || '';
+    if (!authFlow || !authFlow.isPrivacyGranted()) {
+      this.showTip(PRIVACY_DENIED_TIP);
+      return;
+    }
     if (!code) {
       if (authFlow) authFlow.handleAuthorizeDenied(detail.errMsg);
       return;
     }
     void this.runAuthorize(code);
+  },
+
+  /** 隐私授权闸门：先调用其他工单提供的 ensurePrivacyAuthorized()，通过后才渲染原生手机号按钮。 */
+  async handlePreparePhoneAuth() {
+    if (!authFlow) return;
+    this.setData({ authorizing: true, deniedTip: '' });
+    try {
+      const granted = await authFlow.requestPrivacy();
+      this.setData({
+        privacyGranted: granted,
+        privacyHint: granted ? '已同意隐私保护指引，请再点击一次完成手机号认证' : '',
+      });
+      if (granted) {
+        wx.showToast({ title: '隐私授权已通过', icon: 'none', duration: 1500 });
+      }
+    } finally {
+      this.setData({ authorizing: false });
+    }
   },
 
   async runAuthorize(code: string) {
@@ -297,39 +326,34 @@ Page({
     } catch (error) {
       return;
     }
-    const added: MaterialItem[] = [];
-    for (let index = 0; index < paths.length; index += 1) {
-      try {
-        const size = await getImageSize(paths[index]);
-        const outcome = await compressBeforeUpload(
-          { src: paths[index], width: size.width, height: size.height },
-          compressImage,
-        );
-        const finalPath = outcome.compressed && outcome.result ? outcome.result : paths[index];
-        added.push({
-          id: 'm_' + Date.now() + '_' + index,
-          name: '证明材料' + (materials.length + index + 1),
-          path: finalPath,
-          size: 0,
-          width: outcome.plan.compressedWidth,
-          height: outcome.plan.compressedHeight,
-        });
-        console.log(
-          '[auth] material compress ' +
-            JSON.stringify({
-              from: { width: size.width, height: size.height },
-              to: { width: outcome.plan.compressedWidth, height: outcome.plan.compressedHeight },
-              quality: outcome.plan.quality,
-              compressed: outcome.compressed,
-            }),
-        );
-      } catch (error) {
-        continue;
+    this.setData({ uploading: true });
+    try {
+      const prepared = await prepareMaterials(
+        paths,
+        {
+          getImageSize,
+          compress: async (args: CompressCallArgs) => {
+            const compressedPath = await compressImage(args);
+            console.log('[auth] material compress ' + JSON.stringify(args));
+            return compressedPath;
+          },
+          upload: async (filePath: string) => {
+            const uploaded = await uploadMaterial(filePath);
+            console.log('[auth] material upload ' + JSON.stringify({ path: filePath, fileId: uploaded.fileId }));
+            return uploaded;
+          },
+        },
+        { existingCount: materials.length },
+      );
+      const next = materials.concat(prepared.items).slice(0, MATERIAL_MAX_COUNT);
+      const notice = prepared.notices.join('；');
+      this.setData({ 'form.materials': next, 'errors.materials': notice });
+      if (prepared.notices.length > 0) {
+        wx.showToast({ title: prepared.notices[prepared.notices.length - 1], icon: 'none', duration: 2500 });
       }
+    } finally {
+      this.setData({ uploading: false });
     }
-    if (added.length === 0) return;
-    const next = materials.concat(added).slice(0, MATERIAL_MAX_COUNT);
-    this.setData({ 'form.materials': next, 'errors.materials': '' });
   },
 
   handleRemoveMaterial(event: DatasetEvent) {
@@ -363,6 +387,12 @@ Page({
       this.setData({ applicationId: application.id });
       this.applyContextView('review', context);
       wx.showToast({ title: '已提交，等待审核', icon: 'success' });
+    } catch (error) {
+      const message =
+        error instanceof Error && error.message === 'MATERIAL_NOT_UPLOADED'
+          ? '证明材料还没有上传成功，请重新选择图片'
+          : '提交失败，请稍后重试';
+      this.showTip(message);
     } finally {
       this.setData({ submitting: false });
     }

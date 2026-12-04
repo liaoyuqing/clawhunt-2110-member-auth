@@ -4,6 +4,10 @@ import { REDIRECT_DELAY_MS, resolveRedirectTarget } from '../utils/redirect';
 
 /**
  * 认证流程控制器：把「隐私授权 → 手机号比对 → 命中后 2 秒回跳」串成一条可测的纯流程。
+ *
+ * 顺序约束：隐私授权必须发生在用户触发手机号授权之前（requestPrivacy），
+ * 页面在 requestPrivacy 通过后才渲染 open-type=getPhoneNumber 的原生按钮；
+ * authorize 内部再校验一次，未通过隐私授权时不会调用 phoneVerify。
  * 页面只负责注入 wx 能力（wx.redirectTo、setTimeout），判定逻辑全在这里。
  */
 
@@ -44,6 +48,22 @@ export function createAuthFlow(deps: AuthFlowDeps, handlers: AuthFlowHandlers) {
   const clear = deps.clearScheduled || defaultClear;
   let pending: unknown = null;
   let pendingTarget: string | null = null;
+  let privacyOk = false;
+
+  /** 在用户点击手机号授权按钮之前调用；未通过时返回 false 并给出提示。 */
+  async function requestPrivacy(): Promise<boolean> {
+    let granted = false;
+    try {
+      granted = (await deps.ensurePrivacyAuthorized()) === true;
+    } catch (error) {
+      granted = false;
+    }
+    privacyOk = granted;
+    if (!privacyOk) {
+      handlers.onTip(PRIVACY_DENIED_TIP);
+    }
+    return privacyOk;
+  }
 
   function cancelPendingRedirect(): void {
     if (pending !== null) {
@@ -81,8 +101,8 @@ export function createAuthFlow(deps: AuthFlowDeps, handlers: AuthFlowHandlers) {
       handlers.onTip(EMPTY_CODE_TIP);
       return { privacyGranted: false, context: null, redirectTarget: null };
     }
-    const privacyGranted = await deps.ensurePrivacyAuthorized();
-    if (!privacyGranted) {
+    // 隐私授权已在 requestPrivacy 阶段完成；这里只做防御校验，绝不在此处补调用。
+    if (!privacyOk) {
       handlers.onTip(PRIVACY_DENIED_TIP);
       return { privacyGranted: false, context: null, redirectTarget: null };
     }
@@ -104,6 +124,7 @@ export function createAuthFlow(deps: AuthFlowDeps, handlers: AuthFlowHandlers) {
   }
 
   return {
+    requestPrivacy,
     authorize,
     applyContext,
     handleAuthorizeDenied,
@@ -111,5 +132,6 @@ export function createAuthFlow(deps: AuthFlowDeps, handlers: AuthFlowHandlers) {
     scheduleRedirect,
     pendingTarget: () => pendingTarget,
     hasPendingRedirect: () => pending !== null,
+    isPrivacyGranted: () => privacyOk,
   };
 }

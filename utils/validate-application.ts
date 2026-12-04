@@ -10,6 +10,8 @@ export interface MaterialItem {
   size: number;
   width: number;
   height: number;
+  /** 上传接口返回的文件标识；上传成功前为空，提交时必填。 */
+  fileId?: string;
 }
 
 export interface ApplicationForm {
@@ -122,7 +124,7 @@ export function toApplicationPayload(form: ApplicationForm): ApplicationPayload 
     company_name: form.companyName.trim(),
     title: form.title.trim(),
     materials: form.materials.slice(0, MATERIAL_MAX_COUNT).map((item) => ({
-      file_id: item.id,
+      file_id: item.fileId || '',
       width: item.width,
       height: item.height,
     })),
